@@ -1,0 +1,30 @@
+{
+  "name": "pbl-intelligence",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "seed": "tsx scripts/seed.ts",
+    "predev": "npm run seed",
+    "dev": "next dev",
+    "prebuild": "npm run seed",
+    "build": "next build",
+    "start": "next start",
+    "pretest": "npm run seed",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "next": "^14.2.15",
+    "papaparse": "^5.4.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/papaparse": "^5.3.14",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.1.0"
+  }
+}

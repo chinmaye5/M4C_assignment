@@ -1,0 +1,4 @@
+node_modules
+.next
+data/generated
+next-env.d.ts

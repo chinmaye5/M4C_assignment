@@ -1,51 +1,349 @@
-# PBL Program Intelligence & Grant Reporting Assistant
+# PBL Program Intelligence and Grant Reporting Assistant
 
-A Next.js + TypeScript app that turns three months of synthetic PBL school data into a monthly review dashboard and a traceable grant report section. All data is synthetic.
+A web application that turns three months of Project-Based Learning (PBL) school implementation data into review-ready decisions and traceable grant report sections.
 
-## Run it
-```bash
-npm install
-npm run dev        # http://localhost:3000  (seeds the data first)
-npm test           # unit tests, including a reconciliation check against the grant file
-npm run build && npm start   # production mode
+It was built for the Mantra4Change Lead Full-Stack Product Developer pre-interview assignment. All data in this repository is synthetic and is used for assessment purposes only.
+
+Repository: https://github.com/chinmaye5/M4C_assignment
+
+## Table of Contents
+
+1. [Overview](#overview)
+2. [Features](#features)
+3. [Tech Stack](#tech-stack)
+4. [Getting Started](#getting-started)
+5. [Architecture](#architecture)
+6. [Project Structure](#project-structure)
+7. [Data Model](#data-model)
+8. [How Metrics Are Calculated](#how-metrics-are-calculated)
+9. [Risk Logic](#risk-logic)
+10. [Grant Reporting Workflow](#grant-reporting-workflow)
+11. [AI Workflow](#ai-workflow)
+12. [Assumptions and Data Notes](#assumptions-and-data-notes)
+13. [Testing](#testing)
+14. [Limitations](#limitations)
+15. [Production Readiness](#production-readiness)
+16. [Future Improvements](#future-improvements)
+
+## Overview
+
+The product connects four steps in one flow:
+
 ```
-Needs Node 18.18 or newer. No database or API key is required.
+PBL response data -> program intelligence -> review decisions -> grant-ready reporting
+```
 
-## What it does
-- **Program review (/)**: filters for month, district, block, grade and subject; KPI cards with month-over-month movement; a 3-month trend; best and worst districts and blocks, each with a plain-English reason; a structured review-meeting summary (achievements, changes, risks, priorities, discussion points).
-- **Grant reports (/grants)**: choose a grant and month; see computed facts with their source, finance by budget line, milestones, linked evidence images, and a report preview where each sentence is tagged with the facts it uses. "Copy report text" and "Print or save as PDF" give a copy-ready export.
+The central design rule is that every number, risk label and ranking is produced by deterministic code. Narrative text is built only from those computed facts, and each sentence shows which facts it came from. Nothing in the application depends on an AI service.
+
+## Features
+
+### Program review (`/`)
+
+- Filters for reporting month, district, block, grade and subject. All metrics update from the selected filters.
+- KPI cards for total schools, participating schools, participation percentage, evidence-submission percentage, total enrollment, attendance and attendance percentage.
+- Month-over-month movement on participating schools, participation, evidence submission and attendance.
+- A three-month trend table for participation, evidence submission, attendance and overall status.
+- District and block rankings that separate geographies needing follow-up first from the highest performing ones.
+- A plain-English reason for every classification, including how many points are needed to reach the next level.
+- A structured review-meeting summary covering achievements, changes since last month, risks, priority geographies and discussion points.
+
+### Grant reporting (`/grants`)
+
+- Select a grant and a reporting month.
+- A facts table showing completion, evidence submission, attendance, finance utilization, reported risk status and report status, each with its source.
+- Finance utilization by budget line.
+- Milestone summary for the selected grant and month.
+- Linked evidence images and media records, each labelled as synthetic.
+- A report section preview in which every sentence carries tags that point to the facts it uses.
+- A reconciliation check that confirms the figures computed from the monthly school data match the grant file.
+- Copy-ready text and a print or save-as-PDF option.
+
+## Tech Stack
+
+| Area | Choice |
+| --- | --- |
+| Framework | Next.js 14 (App Router), server-rendered pages |
+| Language | TypeScript |
+| UI | React 18 with plain CSS |
+| CSV parsing | PapaParse |
+| Data store | Normalized JSON file generated from the CSVs at seed time |
+| Testing | Vitest |
+| Tooling | tsx for running the seed script |
+
+## Getting Started
+
+### Prerequisites
+
+Node.js 18.18 or newer and npm.
+
+### Setup
+
+```bash
+git clone https://github.com/chinmaye5/M4C_assignment.git
+cd M4C_assignment
+npm install
+npm run dev
+```
+
+Open http://localhost:3000.
+
+I deliberately kept this project simple, with no environment variables, no database server and no API keys, so that an evaluator can install it and see it working in two commands without any configuration.
+
+### Scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Seeds the data, then starts the development server |
+| `npm run build` | Seeds the data, then creates a production build |
+| `npm start` | Runs the production build |
+| `npm run seed` | Rebuilds `data/generated/db.json` from the CSVs |
+| `npm test` | Seeds the data, then runs the unit tests |
+
+The seed step runs automatically before `dev`, `build` and `test`, so the generated data file never needs to be committed or created by hand.
 
 ## Architecture
+
+The diagram below shows how the pages, the calculation modules and the source data relate to each other.
+
+```mermaid
+%% Generated by https://gitdiagram.com/chinmaye5/m4c_assignment
+flowchart TD
+
+subgraph group_review["Program Review"]
+  node_review_page["Review dashboard<br/>[page.tsx]"]
+  node_meeting["Meeting summary<br/>[metrics.ts]"]
+end
+
+subgraph group_grant["Grant Reporting"]
+  node_grant_page["Grant report view<br/>[page.tsx]"]
+  node_report_copy["Copy and print<br/>[CopyButton.tsx]"]
+  node_grant_engine["Grant facts and writer<br/>[grants.ts]"]
+  node_grant_finance["Finance and milestones<br/>[grants.ts]"]
+  node_grant_media["Evidence and media<br/>[grants.ts]"]
+end
+
+subgraph group_core["Data and Analysis"]
+  node_metrics["Metrics and rankings<br/>[metrics.ts]"]
+  node_risk["Risk classification<br/>[risk.ts]"]
+  node_data_loader["Data loader<br/>[data.ts]"]
+end
+
+subgraph group_inputs["Source Data"]
+  node_school_csv["Monthly PBL responses"]
+  node_grant_csv["Grant finance and profile"]
+  node_performance_csv["Grant performance"]
+  node_media_csv["Evidence index"]
+  node_generated_data[("Normalized data file")]
+  node_evidence_assets["Evidence images"]
+end
+
+node_reviewer(("Program reviewer"))
+node_reporter(("Grant reporter"))
+
+node_reviewer -->|"filters review"| node_review_page
+node_review_page -->|"reads schools"| node_data_loader
+node_review_page -->|"computes dashboard"| node_metrics
+node_review_page -->|"uses thresholds"| node_risk
+node_metrics -->|"selects rows"| node_data_loader
+node_metrics -->|"classifies scores"| node_risk
+node_review_page -->|"renders summary"| node_meeting
+node_reporter -->|"chooses report"| node_grant_page
+node_grant_page -->|"reads months"| node_data_loader
+node_grant_page -->|"requests facts"| node_grant_engine
+node_grant_page -->|"labels statuses"| node_risk
+node_grant_engine -->|"reads grant data"| node_data_loader
+node_grant_engine -->|"summarizes schools"| node_metrics
+node_grant_engine -->|"classifies facts"| node_risk
+node_grant_page -->|"provides report text"| node_report_copy
+node_grant_page -->|"renders images"| node_evidence_assets
+node_school_csv -.->|"normalized into"| node_generated_data
+node_grant_csv -.->|"normalized into"| node_generated_data
+node_performance_csv -.->|"normalized into"| node_generated_data
+node_media_csv -.->|"normalized into"| node_generated_data
+node_data_loader -->|"loads JSON"| node_generated_data
+node_grant_engine -->|"computes finance"| node_grant_finance
+node_grant_engine -->|"selects linked media"| node_grant_media
+
+click node_review_page "https://github.com/chinmaye5/m4c_assignment/blob/main/app/page.tsx"
+click node_meeting "https://github.com/chinmaye5/m4c_assignment/blob/main/lib/metrics.ts"
+click node_grant_page "https://github.com/chinmaye5/m4c_assignment/blob/main/app/grants/page.tsx"
+click node_report_copy "https://github.com/chinmaye5/m4c_assignment/blob/main/app/CopyButton.tsx"
+click node_grant_engine "https://github.com/chinmaye5/m4c_assignment/blob/main/lib/grants.ts"
+click node_grant_finance "https://github.com/chinmaye5/m4c_assignment/blob/main/lib/grants.ts"
+click node_grant_media "https://github.com/chinmaye5/m4c_assignment/blob/main/lib/grants.ts"
+click node_metrics "https://github.com/chinmaye5/m4c_assignment/blob/main/lib/metrics.ts"
+click node_risk "https://github.com/chinmaye5/m4c_assignment/blob/main/lib/risk.ts"
+click node_data_loader "https://github.com/chinmaye5/m4c_assignment/blob/main/lib/data.ts"
+click node_school_csv "https://github.com/chinmaye5/m4c_assignment/tree/main/data/pbl"
+click node_grant_csv "https://github.com/chinmaye5/m4c_assignment/blob/main/data/grant/01_Grant_Profile_and_Finance.csv"
+click node_performance_csv "https://github.com/chinmaye5/m4c_assignment/blob/main/data/grant/02_Grant_Performance_and_Report_Material.csv"
+click node_media_csv "https://github.com/chinmaye5/m4c_assignment/blob/main/data/grant/03_Evidence_and_Media_Index.csv"
+click node_evidence_assets "https://github.com/chinmaye5/m4c_assignment/tree/main/public/evidence"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_review_page,node_meeting,node_reviewer toneBlue
+class node_grant_page,node_report_copy,node_grant_engine,node_grant_finance,node_grant_media toneAmber
+class node_metrics,node_risk,node_data_loader toneMint
+class node_school_csv,node_grant_csv,node_performance_csv,node_media_csv,node_generated_data,node_evidence_assets toneRose
+class node_reporter toneIndigo
 ```
-scripts/seed.ts   CSVs -> validated, normalized data/generated/db.json
-lib/data.ts       loads the data (the only file that touches storage)
-lib/metrics.ts    pure KPI maths, ranking, review summary
-lib/risk.ts       thresholds + classify() + explain()
-lib/grants.ts     grant facts, finance, reconciliation, rule-based report writer
-app/              server-rendered pages; filters are plain GET forms (URL = state)
+
+### Design principles
+
+- **Pure calculation modules.** `lib/metrics.ts` and `lib/risk.ts` contain no user interface or storage code, so they are simple to test and to change.
+- **One storage boundary.** `lib/data.ts` is the only module that reads data. Replacing it with a database repository does not affect the rest of the application.
+- **URL as state.** Filters are plain GET forms. Every view can be bookmarked or shared as a link, and no client-side state library is needed.
+- **Facts before narrative.** Report text is generated only from the structured facts that are also displayed on the page.
+
+## Project Structure
+
 ```
-Metrics and risk code never import UI code, so they are easy to test and change.
+.
+├── app/
+│   ├── page.tsx            Program review dashboard
+│   ├── grants/page.tsx     Grant reporting assistant
+│   ├── CopyButton.tsx      Copy and print controls
+│   ├── layout.tsx          Shared layout and navigation
+│   └── globals.css         Styles
+├── lib/
+│   ├── data.ts             Data loader and types
+│   ├── metrics.ts          KPI calculations, rankings, review summary
+│   ├── risk.ts             Thresholds, classification, explanations
+│   └── grants.ts           Grant facts, finance, reconciliation, report writer
+├── scripts/
+│   └── seed.ts             CSV import, validation and normalization
+├── data/
+│   ├── pbl/                Monthly school response CSVs
+│   ├── grant/              Grant finance, performance and evidence index CSVs
+│   └── generated/          Normalized db.json (created by the seed script)
+├── public/evidence/        Synthetic evidence images
+└── tests/core.test.ts      Unit tests
+```
 
-## Data model
-`schools` has one row per school per month: month, code, name, district, block, conducted, evidence, enrollment for Classes 6/7/8, and attendance for each class and subject (6 values). `finance`, `perf` and `media` hold the three grant CSVs as given. The CSVs live in `data/`.
+## Data Model
 
-## Risk logic
-On Track >= 75%, Behind 60 to <75, At Risk 35 to <60, Critical < 35 (edit `lib/risk.ts`). Participation, evidence and attendance are each classified. A geography's **overall** score is the simple average of the three rates. `explain()` says how many points are needed to reach the next level.
+The seed script reads the CSV files, validates each school row, and writes a single normalized file at `data/generated/db.json`. It contains four collections.
 
-## Assumptions
-1. **Attendance rate** = attended / (enrollment x 2 sessions per student), matching the source data's own derived rate (the totals add Science and Math attendance for 3 classes while enrollment is counted once, so dividing by enrollment alone can exceed 100%). With a grade or subject filter the same rule is applied to the selected sessions only.
-2. **Evidence rate** = schools with evidence / all schools (same as the grant file). Evidence is never "Yes" where PBL was not conducted.
-3. All schools count in every denominator, so a school that did not run PBL lowers participation, evidence and attendance. Schools that teach only one subject or class are capped on the attendance rate; this is a known limitation of the source formula.
-4. Enrollment is identical in all three months, so it shows no movement.
-5. Blocks and districts with fewer than 3 schools are not ranked.
-6. Grant numbers are recomputed from the monthly CSVs for the covered districts and checked against the grant file (all 9 grant-months match).
-7. Media is shown for the grant and month where the index lists it; some months have none.
+| Collection | Grain | Key fields |
+| --- | --- | --- |
+| `schools` | One row per school per month (6,900 rows) | month, school code, name, district, block, conducted (boolean), evidence submitted (boolean), enrollment for Classes 6, 7 and 8, attendance for each class and subject (six values), derived total enrollment and total attendance |
+| `finance` | One row per grant, month and budget line | approved budget units, monthly and cumulative utilization, finance note |
+| `perf` | One row per grant per month | covered districts, completion and evidence counts, enrollment and attendance totals, reported risk status, milestone summary, report status |
+| `media` | One row per evidence record | record type, grant, month, district, title, caption, file path, usage note |
 
-## AI approach
-The report writer is a **rule-based generator** (`lib/grants.ts`): deterministic calculations -> structured facts -> templated sentences, each tagged with fact IDs. There is no runtime AI, so everything works with AI disabled. To add an LLM, send only the facts list (never raw rows), then reject any output containing a number that is not in the facts and fall back to the template.
+Attendance is stored in the order Class 6 Science, Class 6 Math, Class 7 Science, Class 7 Math, Class 8 Science, Class 8 Math. This layout is what makes the grade and subject filters possible without re-reading the raw CSV columns.
+
+## How Metrics Are Calculated
+
+| Metric | Definition |
+| --- | --- |
+| Participation % | Schools that conducted PBL divided by all schools in scope |
+| Evidence submission % | Schools that submitted evidence divided by all schools in scope |
+| Attendance rate % | Total attended sessions divided by (enrollment multiplied by the number of PBL sessions per student) |
+| Overall score | Simple average of the three percentages above |
+| Month-over-month change | Current month value minus previous month value, shown in percentage points, using the same filters |
+
+With no grade or subject filter, enrollment is the sum across Classes 6 to 8 and there are two sessions per student (Science and Math), so the attendance rate equals total attendance divided by twice the total enrollment. This is the same rule the source data uses for its own derived attendance rate. With a grade or subject filter, the same formula is applied to the selected sessions only.
+
+## Risk Logic
+
+Thresholds are defined in one place, `lib/risk.ts`, and are applied identically to every indicator and geography.
+
+| Status | Range |
+| --- | --- |
+| On Track | 75% and above |
+| Behind | 60% to below 75% |
+| At Risk | 35% to below 60% |
+| Critical | Below 35% |
+
+Participation, evidence submission and attendance are each classified separately. A district or block is also given an overall status based on the average of the three rates. Each classification comes with an explanation generated by code, for example: "Attendance is 52.6%, which is At Risk. It needs 7.4 more points to reach Behind (60%)."
+
+Districts and blocks with fewer than three schools are not ranked, to avoid conclusions drawn from very small groups.
+
+## Grant Reporting Workflow
+
+1. The user selects a grant and a reporting month.
+2. The application filters the monthly school data to the districts covered by that grant and recomputes completion, evidence submission and attendance.
+3. Finance rows for the grant and month are summed to produce overall utilization, and per-line figures are listed.
+4. Milestones, report status and the grant file's reported risk status are read from the performance file.
+5. Linked evidence and media records are selected for that grant and month.
+6. A reconciliation check compares the recomputed figures with the counts in the grant file. In the provided data, all nine grant-month combinations match exactly.
+7. A report section is generated from the facts. Each sentence is tagged with the fact references it relies on, and the same facts are listed with their sources so the computed content can be distinguished from the generated wording.
+
+## AI Workflow
+
+The report writer is a rule-based generator and does not call an AI service. The flow is:
+
+```
+deterministic calculations -> structured facts -> templated narrative with source tags
+```
+
+Because no runtime AI is involved, dashboard metrics, risk classifications, priority rankings and grant fact summaries always work. The assignment lists a clearly explained rule-based generator as an acceptable option, and this approach also removes the risk of invented achievements, locations or evidence.
+
+If a language model is added later, the recommended design is:
+
+1. Send the model only the structured facts, never raw CSV rows.
+2. Validate the output by rejecting any number that does not appear in the facts.
+3. Fall back to the rule-based writer if validation fails or the call errors.
+4. Keep a configuration switch so the system can run with AI disabled.
+
+## Assumptions and Data Notes
+
+1. **Attendance denominator.** The source data adds Science and Math attendance for three classes while counting enrollment once, so dividing attendance by enrollment alone exceeds 100% in later months. The application uses attendance divided by twice the enrollment, matching the source data's derived rate.
+2. **Evidence denominator.** Evidence submission is measured against all schools, which is how the grant file defines it. Evidence is never recorded where PBL was not conducted. Measured only against schools that ran PBL, the September value would be higher.
+3. **Non-participating schools.** Schools that did not run PBL remain in every denominator, so they lower participation, evidence submission and attendance. The source data labels all of them as Critical with a 0% rate.
+4. **Schools teaching fewer sessions.** A school that ran PBL in only one class or one subject receives zero for the sessions it did not run, which caps its attendance rate. This is a limitation of the source formula and is documented rather than corrected.
+5. **Enrollment.** Enrollment is identical in all three months, so it shows no month-over-month movement.
+6. **Overall status.** The brief does not define how to combine indicators for a geography. The simple average of the three rates is used.
+7. **Media availability.** Evidence images are linked only for the grant and month in which the index lists them. Some grant-months have none, and the interface says so.
+8. **Grant source of truth.** Grant figures are recomputed from the monthly school data and verified against the grant file instead of being copied from it. The pre-written draft report text in the grant file is not used.
+
+## Testing
+
+```bash
+npm test
+```
+
+The tests cover:
+
+- Risk classification at every threshold boundary.
+- September totals for schools, enrollment and attendance.
+- The effect of grade and subject filters on enrollment.
+- Reconciliation of recomputed grant facts against the grant file for all nine grant-month combinations.
 
 ## Limitations
-No login, no writes, no persistence of actions. Data is loaded from a JSON file in memory (fine for ~7,000 rows). No charts library; the trend uses simple bars. Action tracking (owner, due date, status) is not built.
 
-## Production notes and future work
-Replace `lib/data.ts` with a Postgres or MongoDB repository and index month, district, block. Add authentication and role-based access, caching of monthly aggregates, an import job with validation reports, audit logs for generated reports, an LLM writer with the fact-validation guard above, PDF/DOCX export, and recommended actions with owners and due dates.
+- Data is read from a generated JSON file held in memory. This is suitable for roughly 7,000 school-month rows but is not a database.
+- There is no authentication, user management or write path.
+- Recommended actions with owner, priority, due date and status are not implemented.
+- Export is limited to copy-ready text and browser print or save-as-PDF. DOCX and direct PDF export are not included.
+- The trend view uses simple bars rather than a charting library.
+- Month-over-month movement is not available for the first reporting month.
+
+## Production Readiness
+
+- **Storage.** Replace `lib/data.ts` with a repository backed by PostgreSQL or MongoDB. Index on month, district and block. Precompute monthly aggregates for large volumes.
+- **Security.** Add authentication and role-based access, validate and sanitize all query parameters, and keep secrets in environment variables when any are introduced.
+- **Reliability.** Run the CSV import as a scheduled or triggered job with validation reports and rejected-row logs. Add health checks and structured logging.
+- **Performance.** Cache computed monthly aggregates and move grouping into the database at scale.
+- **Auditability.** Record who generated each report, from which facts and at what time, and keep generated reports versioned.
+- **Delivery.** Add continuous integration that runs the test suite and a production build on every change.
+
+## Future Improvements
+
+- Recommended actions linked to specific districts, blocks, grades, subjects or grant gaps, each with owner, priority, due date, status and linked metric.
+- An optional language-model writer behind the fact-validation guard described above.
+- DOCX and PDF export for program summaries and grant report sections.
+- Separate participation risk and attendance risk views, so schools that did not run PBL are distinguishable from schools that ran it with low attendance.
+- An attendance rate option that counts only the sessions a school actually ran.
+- Charts for trends and geography comparisons.
+
+## Data Disclaimer
+
+All data, grant labels, school codes, geography labels, finance units, write-ups, images and media records in this repository are synthetic and are provided for assessment use only. They are not official monitoring, donor, finance, field or media records.
